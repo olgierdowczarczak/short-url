@@ -104,4 +104,25 @@ describe('UsersService', () => {
       expect(result).toBeNull();
     });
   });
+
+  describe('findById', () => {
+    it('should return the user when user with provided id exists', async () => {
+      usersRepository.findOneBy.mockResolvedValueOnce(savedUser);
+
+      const result = await service.findById(savedUser.id);
+
+      expect(result).toBe(savedUser);
+      expect(usersRepository.findOneBy).toHaveBeenCalledExactlyOnceWith({
+        id: savedUser.id,
+      });
+    });
+
+    it('should return null when user with provided id does not exist', async () => {
+      usersRepository.findOneBy.mockResolvedValueOnce(null);
+
+      const result = await service.findById(savedUser.id);
+
+      expect(result).toBeNull();
+    });
+  });
 });

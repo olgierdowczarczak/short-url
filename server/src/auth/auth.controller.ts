@@ -18,7 +18,7 @@ import {
 } from '@nestjs/swagger';
 import { minutes, Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
-import { UserResponseDto } from './dto/user-response.dto.js';
+import { UserResponseDto } from '../users/dto/user-response.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { LoginResponseDto } from './dto/login-response.dto.js';

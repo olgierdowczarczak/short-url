@@ -19,6 +19,7 @@ import { HealthModule } from './health/health.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { LinksModule } from './links/links.module.js';
 import { RedirectModule } from './redirect/redirect.module.js';
+import { UsersModule } from './users/users.module.js';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
 
 @Module({
@@ -51,10 +52,11 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
     AuthModule,
     LinksModule,
     RedirectModule,
+    UsersModule,
     RouterModule.register([
       {
         path: 'api',
-        children: [AuthModule, LinksModule],
+        children: [AuthModule, LinksModule, UsersModule],
       },
     ]),
   ],
