@@ -4,6 +4,7 @@ import { loadEnvFiles, getNodeEnv } from '../src/config/env-files.js';
 import { envSchema } from '../src/config/env.schema.js';
 import { buildTypeOrmOptions } from '../src/config/typeorm.config.js';
 import { Link } from '../src/links/link.entity.js';
+import { User } from '../src/users/user.entity.js';
 
 const migrationModules = import.meta.glob<
   Record<string, new () => MigrationInterface>
@@ -23,7 +24,7 @@ export const setup = async () => {
 
   const dataSource = new DataSource({
     ...buildTypeOrmOptions(env),
-    entities: [Link],
+    entities: [Link, User],
     migrations: Object.values(migrationModules).flatMap((migrationModule) =>
       Object.values(migrationModule),
     ),

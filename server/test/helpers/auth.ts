@@ -5,7 +5,7 @@ export const getAccessToken = async (
   app: INestApplication,
   email = 'test@test.com',
   password = 'zaq1@WSX',
-): Promise<string> => {
+): Promise<{ accessToken: string; userId: number }> => {
   const registerResponse = await request(app.getHttpServer())
     .post('/api/auth/register')
     .send({ email, password });
@@ -22,5 +22,8 @@ export const getAccessToken = async (
     throw new Error(`Login failed with status ${loginResponse.status}`);
   }
 
-  return loginResponse.body.accessToken;
+  return {
+    accessToken: loginResponse.body.accessToken,
+    userId: registerResponse.body.id,
+  };
 };

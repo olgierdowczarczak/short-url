@@ -19,19 +19,21 @@ export class LinksService {
     private readonly linksRepository: Repository<Link>,
   ) {}
 
-  private createLink(dto: CreateLinkDto, code: string): Link {
+  private createLink(dto: CreateLinkDto, code: string, userId: number): Link {
     return this.linksRepository.create({
       code,
       url: dto.url,
       expiresAt: dto.expiresAt,
+      userId,
     });
   }
 
   private async createLinkWithAlias(
     dto: CreateLinkDto,
     alias: string,
+    userId: number,
   ): Promise<Link> {
-    const link = this.createLink(dto, alias);
+    const link = this.createLink(dto, alias, userId);
     try {
       return await this.linksRepository.save(link);
     } catch (error) {
@@ -43,9 +45,16 @@ export class LinksService {
     }
   }
 
-  private async createLinkWithCode(dto: CreateLinkDto): Promise<Link> {
+  private async createLinkWithCode(
+    dto: CreateLinkDto,
+    userId: number,
+  ): Promise<Link> {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const link = this.createLink(dto, randomBytes(6).toString('base64url'));
+      const link = this.createLink(
+        dto,
+        randomBytes(6).toString('base64url'),
+        userId,
+      );
       try {
         return await this.linksRepository.save(link);
       } catch (error) {
@@ -58,20 +67,23 @@ export class LinksService {
     throw new InternalServerErrorException('Failed to create link');
   }
 
-  async create(dto: CreateLinkDto): Promise<Link> {
+  async create(dto: CreateLinkDto, userId: number): Promise<Link> {
     if (dto.alias) {
-      return await this.createLinkWithAlias(dto, dto.alias);
+      return await this.createLinkWithAlias(dto, dto.alias, userId);
     } else {
-      return await this.createLinkWithCode(dto);
+      return await this.createLinkWithCode(dto, userId);
     }
   }
 
-  async findAll(): Promise<Link[]> {
-    return this.linksRepository.find({ order: { createdAt: 'DESC' } });
+  async findAll(userId: number): Promise<Link[]> {
+    return this.linksRepository.find({
+      where: { userId },
+      order: { createdAt: 'DESC' },
+    });
   }
 
-  async findByCode(code: string): Promise<Link> {
-    const link = await this.linksRepository.findOneBy({ code });
+  async findByCode(code: string, userId: number): Promise<Link> {
+    const link = await this.linksRepository.findOneBy({ code, userId });
     if (!link) {
       throw new NotFoundException(`Link with code ${code} not found`);
     }
@@ -83,7 +95,10 @@ export class LinksService {
   }
 
   async resolveRedirect(code: string): Promise<Link> {
-    const link = await this.findByCode(code);
+    const link = await this.linksRepository.findOneBy({ code });
+    if (!link) {
+      throw new NotFoundException(`Link with code ${code} not found`);
+    }
     if (link.expiresAt && link.expiresAt <= new Date()) {
       throw new GoneException(`Link with code ${code} has expired`);
     }

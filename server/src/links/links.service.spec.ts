@@ -12,6 +12,7 @@ import { buildLink, links } from './testing/link.fixtures.js';
 import { createQueryFailedError } from '../utils/testing/query-failed-error.js';
 
 describe('LinksService', () => {
+  const userId = 1;
   let service: LinksService;
   let linksRepository: {
     create: ReturnType<typeof vi.fn>;
@@ -48,12 +49,13 @@ describe('LinksService', () => {
       const regexPattern = /^[A-Za-z0-9_-]{8}$/;
       linksRepository.save.mockResolvedValueOnce(createdLink);
 
-      const result = await service.create({ url });
+      const result = await service.create({ url }, userId);
 
       expect(result).toBe(createdLink);
       expect(linksRepository.create).toHaveBeenCalledExactlyOnceWith({
         code: expect.stringMatching(regexPattern),
         url,
+        userId,
       });
       expect(linksRepository.save).toHaveBeenCalledOnce();
     });
@@ -62,7 +64,7 @@ describe('LinksService', () => {
       const expiresAt = new Date('2099-01-01T00:00:00Z');
       linksRepository.save.mockResolvedValueOnce(createdLink);
 
-      await service.create({ url, expiresAt });
+      await service.create({ url, expiresAt }, userId);
 
       expect(linksRepository.create).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ expiresAt }),
@@ -78,7 +80,7 @@ describe('LinksService', () => {
         .mockRejectedValueOnce(duplicationError)
         .mockResolvedValueOnce(createdLink);
 
-      const result = await service.create({ url });
+      const result = await service.create({ url }, userId);
 
       expect(result).toBe(createdLink);
       expect(linksRepository.create).toHaveBeenCalledTimes(2);
@@ -96,7 +98,9 @@ describe('LinksService', () => {
       );
       linksRepository.save.mockRejectedValue(duplicationError);
 
-      const result = await service.create({ url }).catch((error) => error);
+      const result = await service
+        .create({ url }, userId)
+        .catch((error) => error);
 
       expect(result).toBeInstanceOf(InternalServerErrorException);
       expect(linksRepository.create).toHaveBeenCalledTimes(maxAttempts);
@@ -110,7 +114,9 @@ describe('LinksService', () => {
       );
       linksRepository.save.mockRejectedValue(unexpectedError);
 
-      const result = await service.create({ url }).catch((error) => error);
+      const result = await service
+        .create({ url }, userId)
+        .catch((error) => error);
 
       expect(result).toBe(unexpectedError);
       expect(linksRepository.create).toHaveBeenCalledOnce();
@@ -121,12 +127,13 @@ describe('LinksService', () => {
       const alias = 'my-alias';
       linksRepository.save.mockResolvedValueOnce(createdLink);
 
-      const result = await service.create({ url, alias });
+      const result = await service.create({ url, alias }, userId);
 
       expect(result).toBe(createdLink);
       expect(linksRepository.create).toHaveBeenCalledExactlyOnceWith({
         code: alias,
         url,
+        userId,
       });
       expect(linksRepository.save).toHaveBeenCalledOnce();
     });
@@ -140,7 +147,7 @@ describe('LinksService', () => {
       linksRepository.save.mockRejectedValueOnce(duplicationError);
 
       const result = await service
-        .create({ url, alias })
+        .create({ url, alias }, userId)
         .catch((error) => error);
 
       expect(result).toBeInstanceOf(ConflictException);
@@ -148,6 +155,7 @@ describe('LinksService', () => {
       expect(linksRepository.create).toHaveBeenCalledExactlyOnceWith({
         code: alias,
         url,
+        userId,
       });
       expect(linksRepository.save).toHaveBeenCalledOnce();
     });
@@ -161,54 +169,60 @@ describe('LinksService', () => {
       linksRepository.save.mockRejectedValueOnce(unexpectedError);
 
       const result = await service
-        .create({ url, alias })
+        .create({ url, alias }, userId)
         .catch((error) => error);
 
       expect(result).toBe(unexpectedError);
       expect(linksRepository.create).toHaveBeenCalledExactlyOnceWith({
         code: alias,
         url,
+        userId,
       });
       expect(linksRepository.save).toHaveBeenCalledOnce();
     });
   });
 
   describe('findAll', () => {
-    it('should return links ordered from newest to oldest', async () => {
+    it("should return the user's links ordered from newest to oldest", async () => {
       linksRepository.find.mockResolvedValue(links);
 
-      const result = await service.findAll();
+      const result = await service.findAll(userId);
 
       expect(result).toBe(links);
       expect(linksRepository.find).toHaveBeenCalledExactlyOnceWith({
+        where: { userId },
         order: { createdAt: 'DESC' },
       });
     });
   });
 
   describe('findByCode', () => {
-    it('should return link when it exists', async () => {
+    it('should return the link when it belongs to the user', async () => {
       const code = 'qwertyui';
       linksRepository.findOneBy.mockResolvedValue(links[0]);
 
-      const result = await service.findByCode(code);
+      const result = await service.findByCode(code, userId);
 
       expect(result).toBe(links[0]);
       expect(linksRepository.findOneBy).toHaveBeenCalledExactlyOnceWith({
         code,
+        userId,
       });
     });
 
-    it('should throw NotFoundException when link does not exist', async () => {
+    it('should throw NotFoundException when link does not exist or belongs to another user', async () => {
       const code = 'zxcvbnmm';
       linksRepository.findOneBy.mockResolvedValue(null);
 
-      const result = await service.findByCode(code).catch((error) => error);
+      const result = await service
+        .findByCode(code, userId)
+        .catch((error) => error);
 
       expect(result).toBeInstanceOf(NotFoundException);
       expect(result.message).toStrictEqual(`Link with code ${code} not found`);
       expect(linksRepository.findOneBy).toHaveBeenCalledExactlyOnceWith({
         code,
+        userId,
       });
     });
   });
@@ -233,6 +247,9 @@ describe('LinksService', () => {
       const result = await service.resolveRedirect(code);
 
       expect(result).toBe(links[0]);
+      expect(linksRepository.findOneBy).toHaveBeenCalledExactlyOnceWith({
+        code,
+      });
       expect(linksRepository.increment).toHaveBeenCalledExactlyOnceWith(
         { code },
         'clicks',

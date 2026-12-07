@@ -1,3 +1,4 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsDate,
@@ -9,7 +10,6 @@ import {
   MinLength,
 } from 'class-validator';
 import { IsNotReservedAlias } from '../validators/is-not-reserved-alias.validator.js';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateLinkDto {
   @ApiProperty({ example: 'https://example.com' })

@@ -1,21 +1,21 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, HttpStatus } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { Repository } from 'typeorm';
 import { AppModule } from '../src/app.module.js';
 import { Link } from '../src/links/link.entity.js';
-import { User } from '../src/users/user.entity.js';
 import { buildLink } from '../src/links/testing/link.fixtures.js';
-import { ThrottlerGuard } from '@nestjs/throttler';
 import { getAccessToken } from './helpers/auth.js';
+import { resetDatabase } from './helpers/database.js';
 
 describe('Redirect (e2e)', () => {
   let app: INestApplication<App>;
   let linksRepository: Repository<Link>;
-  let usersRepository: Repository<User>;
   let bearerToken: string;
+  let userId: number;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -29,13 +29,11 @@ describe('Redirect (e2e)', () => {
     await app.listen(0);
 
     linksRepository = app.get(getRepositoryToken(Link));
-    usersRepository = app.get(getRepositoryToken(User));
   });
 
   beforeEach(async () => {
-    await linksRepository.clear();
-    await usersRepository.clear();
-    bearerToken = await getAccessToken(app);
+    await resetDatabase(app);
+    ({ accessToken: bearerToken, userId } = await getAccessToken(app));
   });
 
   afterAll(async () => {
@@ -46,6 +44,7 @@ describe('Redirect (e2e)', () => {
     it('should redirect to the original url when link exists and is not expired', async () => {
       const existingLink = buildLink({
         expiresAt: new Date('3000-01-01T00:00:00.000Z'),
+        userId,
       });
       await linksRepository.insert(existingLink);
 
@@ -67,7 +66,7 @@ describe('Redirect (e2e)', () => {
     });
 
     it('should increment the click count on redirect', async () => {
-      const existingLink = buildLink({ clicks: 5 });
+      const existingLink = buildLink({ clicks: 5, userId });
       const counterAfterIncrement = existingLink.clicks + 1;
       await linksRepository.insert(existingLink);
 
@@ -83,7 +82,7 @@ describe('Redirect (e2e)', () => {
     });
 
     it('should count every click under concurrent visits', async () => {
-      const existingLink = buildLink({ clicks: 5 });
+      const existingLink = buildLink({ clicks: 5, userId });
       const numberOfVisitors = 10;
       const counterAfterIncrement = existingLink.clicks + numberOfVisitors;
       await linksRepository.insert(existingLink);
@@ -106,6 +105,7 @@ describe('Redirect (e2e)', () => {
     it('should return 410 without counting a click when link has expired', async () => {
       const existingLink = buildLink({
         expiresAt: new Date('2000-01-01T00:00:00.000Z'),
+        userId,
       });
       await linksRepository.insert(existingLink);
 
@@ -118,6 +118,24 @@ describe('Redirect (e2e)', () => {
         code: existingLink.code,
       });
       expect(updatedLink?.clicks).toBe(existingLink.clicks);
+    });
+
+    it("should redirect to another user's link regardless of who is signed in", async () => {
+      const { userId: ownerId } = await getAccessToken(app, 'owner@test.com');
+      const existingLink = buildLink({ userId: ownerId });
+      await linksRepository.insert(existingLink);
+
+      const anonymousResponse = await request(app.getHttpServer()).get(
+        `/${existingLink.code}`,
+      );
+      const otherUserResponse = await request(app.getHttpServer())
+        .get(`/${existingLink.code}`)
+        .set('Authorization', `Bearer ${bearerToken}`);
+
+      expect(anonymousResponse.statusCode).toBe(HttpStatus.FOUND);
+      expect(anonymousResponse.headers.location).toBe(existingLink.url);
+      expect(otherUserResponse.statusCode).toBe(HttpStatus.FOUND);
+      expect(otherUserResponse.headers.location).toBe(existingLink.url);
     });
 
     it('should redirect using a custom alias', async () => {

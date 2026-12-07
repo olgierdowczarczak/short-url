@@ -1,6 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, HttpStatus } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { ThrottlerGuard } from '@nestjs/throttler';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { Repository } from 'typeorm';
@@ -8,11 +11,9 @@ import { AppModule } from '../src/app.module.js';
 import { Link } from '../src/links/link.entity.js';
 import { User } from '../src/users/user.entity.js';
 import { buildLink } from '../src/links/testing/link.fixtures.js';
-import { ThrottlerGuard } from '@nestjs/throttler';
-import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
 import type { Env } from '../src/config/env.schema.js';
 import { getAccessToken } from './helpers/auth.js';
+import { resetDatabase } from './helpers/database.js';
 
 const CODE_PATTERN = /^[A-Za-z0-9_-]{8}$/;
 
@@ -21,6 +22,7 @@ describe('Links (e2e)', () => {
   let linksRepository: Repository<Link>;
   let usersRepository: Repository<User>;
   let bearerToken: string;
+  let userId: number;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -38,9 +40,8 @@ describe('Links (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await linksRepository.clear();
-    await usersRepository.clear();
-    bearerToken = await getAccessToken(app);
+    await resetDatabase(app);
+    ({ accessToken: bearerToken, userId } = await getAccessToken(app));
   });
 
   afterAll(async () => {
@@ -48,6 +49,21 @@ describe('Links (e2e)', () => {
   });
 
   describe('GET /api/links', () => {
+    const buildOlderLink = (ownerId: number) =>
+      buildLink({
+        code: 'olderlnk',
+        url: 'https://example1.com',
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        userId: ownerId,
+      });
+    const buildNewerLink = (ownerId: number) =>
+      buildLink({
+        code: 'newerlnk',
+        url: 'https://example2.com',
+        createdAt: new Date('2026-01-02T00:00:00Z'),
+        userId: ownerId,
+      });
+
     it('should return an empty list when no links exist', async () => {
       const response = await request(app.getHttpServer())
         .get('/api/links')
@@ -58,16 +74,8 @@ describe('Links (e2e)', () => {
     });
 
     it('should return links sorted from newest to oldest', async () => {
-      const olderLink = buildLink({
-        code: 'olderlnk',
-        url: 'https://example1.com',
-        createdAt: new Date('2026-01-01T00:00:00Z'),
-      });
-      const newerLink = buildLink({
-        code: 'newerlnk',
-        url: 'https://example2.com',
-        createdAt: new Date('2026-01-02T00:00:00Z'),
-      });
+      const olderLink = buildOlderLink(userId);
+      const newerLink = buildNewerLink(userId);
       await linksRepository.insert([olderLink, newerLink]);
 
       const response = await request(app.getHttpServer())
@@ -90,6 +98,28 @@ describe('Links (e2e)', () => {
         clicks: olderLink.clicks,
         expiresAt: null,
       });
+    });
+
+    it('should return only links owned by the authenticated user', async () => {
+      const { userId: otherUserId } = await getAccessToken(
+        app,
+        'other@test.com',
+      );
+      await linksRepository.insert([
+        buildOlderLink(userId),
+        buildNewerLink(userId),
+        buildLink({ code: 'otherlnk', userId: otherUserId }),
+      ]);
+
+      const response = await request(app.getHttpServer())
+        .get('/api/links')
+        .set('Authorization', `Bearer ${bearerToken}`);
+
+      expect(response.statusCode).toBe(HttpStatus.OK);
+      expect(response.body.map((link: { code: string }) => link.code)).toEqual([
+        'newerlnk',
+        'olderlnk',
+      ]);
     });
   });
 
@@ -114,10 +144,11 @@ describe('Links (e2e)', () => {
         code: response.body.code,
       });
       expect(savedLink?.url).toBe(url);
+      expect(savedLink?.userId).toBe(userId);
     });
 
     it('should generate a new code when the url is already shortened', async () => {
-      const existingLink = buildLink();
+      const existingLink = buildLink({ userId });
       await linksRepository.insert(existingLink);
 
       const response = await request(app.getHttpServer())
@@ -203,7 +234,7 @@ describe('Links (e2e)', () => {
     it('should return 409 when alias is already taken', async () => {
       const url = 'https://example.com';
       const alias = 'my-alias';
-      const existingLink = buildLink({ url, code: alias });
+      const existingLink = buildLink({ url, code: alias, userId });
       await linksRepository.insert(existingLink);
 
       const response = await request(app.getHttpServer())
@@ -214,6 +245,28 @@ describe('Links (e2e)', () => {
       expect(response.statusCode).toBe(HttpStatus.CONFLICT);
       const linksCount = await linksRepository.count();
       expect(linksCount).toBe(1);
+    });
+
+    it('should return 409 when alias is already taken by another user', async () => {
+      const { userId: otherUserId } = await getAccessToken(
+        app,
+        'other@test.com',
+      );
+      const url = 'https://example.com';
+      const alias = 'my-alias';
+      await linksRepository.insert(
+        buildLink({ url, code: alias, userId: otherUserId }),
+      );
+
+      const response = await request(app.getHttpServer())
+        .post('/api/links')
+        .send({ url, alias })
+        .set('Authorization', `Bearer ${bearerToken}`);
+
+      expect(response.statusCode).toBe(HttpStatus.CONFLICT);
+      const links = await linksRepository.find();
+      expect(links).toHaveLength(1);
+      expect(links[0].userId).toBe(otherUserId);
     });
 
     it('should create only one link when the same alias is requested concurrently', async () => {
@@ -256,7 +309,7 @@ describe('Links (e2e)', () => {
 
   describe('GET /api/links/:code', () => {
     it('should return the link with the given code', async () => {
-      const existingLink = buildLink();
+      const existingLink = buildLink({ userId });
       await linksRepository.insert(existingLink);
 
       const response = await request(app.getHttpServer())
@@ -275,7 +328,7 @@ describe('Links (e2e)', () => {
 
     it('should return the link even when it has expired', async () => {
       const expiresAt = new Date('2000-01-01T00:00:00Z');
-      const existingLink = buildLink({ expiresAt });
+      const existingLink = buildLink({ expiresAt, userId });
       await linksRepository.insert(existingLink);
 
       const response = await request(app.getHttpServer())
@@ -304,7 +357,7 @@ describe('Links (e2e)', () => {
     });
 
     it('should not count a click when reading link details', async () => {
-      const existingLink = buildLink();
+      const existingLink = buildLink({ userId });
       await linksRepository.insert(existingLink);
       const counterBeforeIncrement = existingLink.clicks;
 
@@ -369,6 +422,41 @@ describe('Links (e2e)', () => {
           expect(await linksRepository.count()).toBe(0);
         },
       );
+    });
+
+    it('should return 404 when link belongs to another user', async () => {
+      const { userId: otherUserId } = await getAccessToken(
+        app,
+        'other@test.com',
+      );
+      const existingLink = buildLink({ userId: otherUserId });
+      await linksRepository.insert(existingLink);
+
+      const response = await request(app.getHttpServer())
+        .get(`/api/links/${existingLink.code}`)
+        .set('Authorization', `Bearer ${bearerToken}`);
+
+      expect(response.statusCode).toBe(HttpStatus.NOT_FOUND);
+    });
+  });
+
+  describe('User deletion', () => {
+    it('should delete all links of a user when the user is deleted', async () => {
+      const { userId: otherUserId } = await getAccessToken(
+        app,
+        'other@test.com',
+      );
+      await linksRepository.insert([
+        buildLink({ code: 'ownlink1', userId }),
+        buildLink({ code: 'ownlink2', userId }),
+        buildLink({ code: 'otherlnk', userId: otherUserId }),
+      ]);
+
+      await usersRepository.delete({ id: userId });
+
+      const remainingLinks = await linksRepository.find();
+      expect(remainingLinks).toHaveLength(1);
+      expect(remainingLinks[0].userId).toBe(otherUserId);
     });
   });
 

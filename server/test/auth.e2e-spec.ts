@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
 import { INestApplication, HttpStatus } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { JwtService } from '@nestjs/jwt';
@@ -7,8 +8,8 @@ import { App } from 'supertest/types.js';
 import { Repository } from 'typeorm';
 import argon2 from 'argon2';
 import { AppModule } from '../src/app.module.js';
-import { getRepositoryToken } from '@nestjs/typeorm';
 import { User } from '../src/users/user.entity.js';
+import { resetDatabase } from './helpers/database.js';
 
 describe('Auth (e2e)', () => {
   let app: INestApplication<App>;
@@ -37,7 +38,7 @@ describe('Auth (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await usersRepository.clear();
+    await resetDatabase(app);
   });
 
   describe('register', () => {

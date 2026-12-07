@@ -6,9 +6,6 @@ import {
   Post,
   SerializeOptions,
 } from '@nestjs/common';
-import { LinksService } from './links.service.js';
-import { CreateLinkDto } from './dto/create-link.dto.js';
-import { LinkResponseDto } from './dto/link-response.dto.js';
 import { minutes, Throttle } from '@nestjs/throttler';
 import {
   ApiBadRequestResponse,
@@ -22,6 +19,11 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { LinksService } from './links.service.js';
+import { CreateLinkDto } from './dto/create-link.dto.js';
+import { LinkResponseDto } from './dto/link-response.dto.js';
+import type { AuthUser } from '../auth/types/auth-user.js';
+import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 
 @ApiTags('Links')
 @ApiBearerAuth()
@@ -38,22 +40,22 @@ export class LinksController {
   @ApiCreatedResponse({ type: LinkResponseDto })
   @ApiBadRequestResponse({ description: 'Invalid request body' })
   @ApiConflictResponse({ description: 'Alias is already taken' })
-  create(@Body() body: CreateLinkDto) {
-    return this.linksService.create(body);
+  create(@Body() body: CreateLinkDto, @CurrentUser() user: AuthUser) {
+    return this.linksService.create(body, user.id);
   }
 
   @Get()
-  @ApiOperation({ summary: 'List all links' })
+  @ApiOperation({ summary: 'List links of the current user' })
   @ApiOkResponse({ type: [LinkResponseDto] })
-  findAll() {
-    return this.linksService.findAll();
+  findAll(@CurrentUser() user: AuthUser) {
+    return this.linksService.findAll(user.id);
   }
 
   @Get(':code')
-  @ApiOperation({ summary: 'Get a link by code' })
+  @ApiOperation({ summary: 'Get own link by code' })
   @ApiOkResponse({ type: LinkResponseDto })
   @ApiNotFoundResponse({ description: 'Link not found' })
-  findOne(@Param('code') code: string) {
-    return this.linksService.findByCode(code);
+  findOne(@Param('code') code: string, @CurrentUser() user: AuthUser) {
+    return this.linksService.findByCode(code, user.id);
   }
 }

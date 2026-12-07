@@ -1,13 +1,14 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { Repository } from 'typeorm';
 import { AppModule } from '../src/app.module.js';
 import { User } from '../src/users/user.entity.js';
 import { getAccessToken } from './helpers/auth.js';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { resetDatabase } from './helpers/database.js';
 
 describe('Users (e2e)', () => {
   let app: INestApplication<App>;
@@ -32,7 +33,7 @@ describe('Users (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await usersRepository.clear();
+    await resetDatabase(app);
   });
 
   describe('GET /api/users/me', () => {
@@ -40,7 +41,11 @@ describe('Users (e2e)', () => {
     const password = 'zaq1@WSX';
 
     it('should return user data when user provides correct token', async () => {
-      const bearerToken = await getAccessToken(app, email, password);
+      const { accessToken: bearerToken } = await getAccessToken(
+        app,
+        email,
+        password,
+      );
       const response = await request(app.getHttpServer())
         .get('/api/users/me')
         .set('Authorization', `Bearer ${bearerToken}`);
@@ -60,7 +65,11 @@ describe('Users (e2e)', () => {
     });
 
     it('should return 401 when token belongs to deleted user', async () => {
-      const bearerToken = await getAccessToken(app, email, password);
+      const { accessToken: bearerToken } = await getAccessToken(
+        app,
+        email,
+        password,
+      );
       await usersRepository.delete({ email });
       const response = await request(app.getHttpServer())
         .get('/api/users/me')

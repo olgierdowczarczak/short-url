@@ -6,13 +6,12 @@ import { App } from 'supertest/types.js';
 import { Repository } from 'typeorm';
 import { AppModule } from '../src/app.module.js';
 import { Link } from '../src/links/link.entity.js';
-import { User } from '../src/users/user.entity.js';
 import { getAccessToken } from './helpers/auth.js';
+import { resetDatabase } from './helpers/database.js';
 
 describe('Throttling (e2e)', () => {
   let app: INestApplication<App>;
   let linksRepository: Repository<Link>;
-  let usersRepository: Repository<User>;
   let bearerToken: string;
 
   const createLimit = 10;
@@ -42,11 +41,9 @@ describe('Throttling (e2e)', () => {
     await app.listen(0);
 
     linksRepository = app.get(getRepositoryToken(Link));
-    usersRepository = app.get(getRepositoryToken(User));
 
-    await linksRepository.clear();
-    await usersRepository.clear();
-    bearerToken = await getAccessToken(app);
+    await resetDatabase(app);
+    ({ accessToken: bearerToken } = await getAccessToken(app));
   });
 
   afterEach(async () => {
