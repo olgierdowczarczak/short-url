@@ -12,7 +12,6 @@ export const envSchema = z.object({
   DB_PASSWORD: z.string().nonempty(),
   DB_NAME: z.string().nonempty(),
   DB_PORT: port,
-  CORS_ORIGINS: z.string().nonempty(),
   JWT_SECRET: z.string().min(32),
   JWT_EXPIRES_IN: z.coerce.number().int().positive().default(3600),
 });

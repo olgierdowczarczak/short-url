@@ -63,7 +63,6 @@ jobs:
       DB_USERNAME: postgres
       DB_PASSWORD: postgres
       DB_NAME: short_url_test
-      CORS_ORIGINS: http://localhost:5173
       JWT_SECRET: ci-only-test-secret-not-used-anywhere-else
     steps:
       - name: "Checkout repository"
